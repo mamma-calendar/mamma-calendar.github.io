@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>이유식 스케줄표</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#f7f8f2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="맘마 달력">
 <link href="https://fonts.googleapis.com/css2?family=Gravitas+One&family=Gowun+Dodum&display=swap" rel="stylesheet">
 <meta name="claude:search" content="이유식 식단을 날짜별로 정리하는 달력입니다. 주간, 월간, 일간 보기를 바꿔가며 사진, 메뉴, 비고를 적습니다.">
 <style>
@@ -223,6 +229,7 @@ function mark(){let now=links[0];
 let wait;addEventListener('scroll',()=>{clearTimeout(wait);wait=setTimeout(mark,90)},{passive:true});
 links.forEach(l=>l.addEventListener('click',()=>{light(l);clearTimeout(wait);wait=setTimeout(mark,900)}));
 mark();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
