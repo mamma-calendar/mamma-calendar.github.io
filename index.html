@@ -119,6 +119,15 @@ h2{text-align:center;font-weight:400;font-size:32px}
 .bar a[aria-current]{background:#234a7c;border-color:#234a7c;color:#fff}
 .row img{height:340px}
 @media(max-width:700px){.row img{height:260px}}
+
+.keep{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
+.keep button:disabled,#shot button:disabled{opacity:.5;cursor:default}
+#shot{width:min(94vw,640px);max-height:92dvh;padding:18px;border:2px dashed var(--line);border-radius:28px;background:var(--card);color:var(--ink)}
+#shot::backdrop{background:#234a7c80}
+#shot h2{font-size:24px;margin:0 0 12px}
+#shotimg{display:block;max-width:100%;max-height:52dvh;margin:14px auto;border:1px solid var(--line)}
+#shotmsg{text-align:center;margin:10px 0}
+#shotsave{background:var(--ink);color:#fff;border-color:var(--ink)}
 </style>
 </head>
 <body>
@@ -140,8 +149,13 @@ h2{text-align:center;font-weight:400;font-size:32px}
 <div><button id="prev" aria-label="이전">‹</button> <button id="today">오늘</button> <button id="next" aria-label="다음">›</button></div>
 </nav>
 <div id="view"></div>
+<div class="keep"><button id="shotopen" disabled>📷 이미지로 저장</button><button id="backup" disabled>💾 기록 백업</button><button id="restore" disabled>📂 백업 불러오기</button><input id="restorefile" type="file" accept=".json,application/json" aria-label="백업 파일" tabindex="-1"></div>
 <p id="msg" role="status"></p>
 </main>
+<dialog id="shot" aria-labelledby="shottitle"><h2 id="shottitle">이미지로 저장</h2>
+<div class="keep"><button data-s="all">한 장에 모두</button><button data-s="day">일간</button><button data-s="week">주간</button><button data-s="month">월간</button></div>
+<img id="shotimg" alt="저장할 캘린더 미리보기" hidden><p id="shotmsg" role="status"></p>
+<div class="keep"><button id="shotsave" disabled>저장하기</button><button id="shotclose">닫기</button></div></dialog>
 <section id="gallery"><h2>맘마 갤러리</h2><div id="shots"></div></section>
 <div class="band" aria-hidden="true">BABY FOOD SCHEDULE</div>
 <script>
@@ -192,6 +206,7 @@ $('#coverfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)r
   c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);data.hero={src:c.toDataURL('image/webp',.88)};save('hero');showCover()};
   i.onerror=()=>$('#msg').textContent='이 파일은 열 수 없어요. JPG나 PNG 사진을 골라주세요.';i.src=u};
 function render(){
+  document.querySelectorAll('#shotopen,#backup,#restore').forEach(b=>b.disabled=false);
   const shots=Object.values(data).filter(r=>r.img).map(r=>el('img',{src:r.img,alt:r.menu||'이유식 사진'}));
   $('#shots').replaceChildren(...(shots.length?shots:[el('p',{textContent:'스케줄표에 사진을 올리면 여기에 모여요.'})]));
   const y=cur.getFullYear(),m=cur.getMonth(),start=add(cur,-cur.getDay()),end=add(start,6);
@@ -212,6 +227,143 @@ function move(s){
 $('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1);
 $('#today').onclick=()=>{cur=new Date;render()};
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()});
+
+// ---- 파일로 내보내기: 아이폰은 공유 창, 그 외에는 다운로드 ----
+const isDay=k=>/^\d{4}-\d{1,2}-\d{1,2}$/.test(k);
+const stamp=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+async function give(blob,name){
+  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform=='MacIntel'&&navigator.maxTouchPoints>1);
+  if(ios){const file=new File([blob],name,{type:blob.type});
+    if(navigator.canShare?.({files:[file]}))try{await navigator.share({files:[file]});return true}catch(e){if(e.name=='AbortError')return false}}
+  const url=URL.createObjectURL(blob),a=el('a',{href:url,download:name});
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
+}
+
+// ---- 캘린더를 이미지로 그리기 ----
+const INK='#234a7c',LINE='#a9c6e2',SOFT='#d3e6f7',TONE={sun:'#d9535f',sat:'#3f7cc4','':INK};
+const TXT='"Gowun Dodum",system-ui,sans-serif',NUM='"Gravitas One",serif',CW=1200,PAD=40;
+const zeros=[...zero.matchAll(/ d="([^"]+)"/g)].map(m=>new Path2D(m[1]));
+function rich(x,s,px,y,size,color,center){
+  const parts=[...s].map(c=>{const n=/\d/.test(c);x.font=`${size}px ${n?NUM:TXT}`;return{c,f:x.font,w:c=='0'?size*.9:x.measureText(c).width}});
+  if(center)px-=parts.reduce((a,p)=>a+p.w,0)/2;
+  x.fillStyle=color;x.textAlign='left';
+  for(const p of parts){
+    if(p.c=='0'){x.save();x.translate(px+size*.02,y-size*.74);x.scale(size*.0086,size*.0086);x.fill(zeros[0],'evenodd');x.fill(zeros[1]);x.restore()}
+    else{x.font=p.f;x.fillText(p.c,px,y)}
+    px+=p.w}
+}
+function wrap(x,s,w){
+  const out=[];
+  for(const line of String(s).split('\n')){let now='';
+    for(const c of line){if(now&&x.measureText(now+c).width>w){out.push(now);now=c.trim()}else now+=c}
+    out.push(now)}
+  return out;
+}
+function words(x,s,px,y,w,size,color,center,max=Infinity){
+  x.font=`${size}px ${TXT}`;x.fillStyle=color;x.textAlign=center?'center':'left';
+  let rows=wrap(x,s,w);if(rows.length>max){rows=rows.slice(0,max);rows[max-1]=rows[max-1].slice(0,-1)+'…'}
+  rows.forEach((r,i)=>x.fillText(r,center?px+w/2:px,y+size*(1+i*1.4)));
+  return y+rows.length*size*1.4;
+}
+function photo(x,i,px,y,s){
+  if(i){const m=Math.min(i.width,i.height);x.drawImage(i,(i.width-m)/2,(i.height-m)/2,m,m,px,y,s,s)}
+  else{x.fillStyle=SOFT;x.beginPath();x.arc(px+s/2,y+s/2,s*.26,0,7);x.fill()}
+}
+function box(x,px,y,w,h){x.strokeStyle=LINE;x.lineWidth=1.5;x.strokeRect(px,y,w,h)}
+const grams=v=>/^\s*\d+([.,]\d+)?\s*$/.test(v||'')?v.trim()+'g':v||'';
+function heads(x,y,w){W.forEach((t,i)=>{x.fillStyle=SOFT;x.fillRect(PAD+i*w,y,w,44);box(x,PAD+i*w,y,w,44);
+  x.font=`22px ${TXT}`;x.textAlign='center';x.fillStyle=TONE[i==0?'sun':i==6?'sat':''];x.fillText(t,PAD+i*w+w/2,y+30)});return y+44}
+const draw={
+  day(x,y,pics){
+    const r=data[key(cur)]||{},L=PAD+480,w=CW-PAD-L-30;
+    rich(x,`${cur.getFullYear()}년 ${cur.getMonth()+1}월 ${cur.getDate()}일 (${W[cur.getDay()]})`,CW/2,y+46,44,INK,true);y+=76;
+    let t=y+24;
+    for(const[a,b,s]of[['메뉴',r.menu,32],['그람수',grams(r.gram),32],['비고',r.note,26]]){
+      t=words(x,a,L,t,w,20,TONE.sat)+4;t=words(x,b||'-',L,t,w,s,INK)+20}
+    const h=Math.max(480,t-y);photo(x,pics[key(cur)],PAD+20,y+20,440);box(x,PAD,y,CW-PAD*2,h);return y+h;
+  },
+  week(x,y,pics){
+    const a=add(cur,-cur.getDay()),b=add(a,6),w=(CW-PAD*2)/7;
+    rich(x,`${a.getMonth()+1}월 ${a.getDate()}일 ~ ${b.getMonth()+1}월 ${b.getDate()}일`,CW/2,y+46,44,INK,true);y=heads(x,y+76,w);
+    let end=y;
+    for(let i=0;i<7;i++){const d=add(a,i),r=data[key(d)]||{},l=PAD+i*w;
+      rich(x,String(d.getDate()),l+10,y+34,26,TONE[tone(d)]);photo(x,pics[key(d)],l+1,y+46,w-2);
+      let t=y+46+w+6;
+      if(r.menu)t=words(x,r.menu,l+8,t,w-16,21,INK,true)+6;
+      if(r.gram)t=words(x,grams(r.gram),l+8,t,w-16,19,TONE.sat,true)+6;
+      if(r.note)t=words(x,r.note,l+8,t,w-16,18,INK,true)+6;
+      end=Math.max(end,t+8)}
+    for(let i=0;i<7;i++)box(x,PAD+i*w,y,w,end-y);
+    return end;
+  },
+  month(x,y,pics){
+    const Y=cur.getFullYear(),m=cur.getMonth(),w=(CW-PAD*2)/7,h=w+40,first=new Date(Y,m,1).getDay(),len=new Date(Y,m+1,0).getDate();
+    rich(x,`${Y}년 ${m+1}월`,CW/2,y+46,44,INK,true);y=heads(x,y+76,w);
+    const n=Math.ceil((first+len)/7)*7;
+    for(let i=0;i<n;i++){const l=PAD+i%7*w,t=y+Math.floor(i/7)*h;
+      if(i>=first&&i<first+len){const d=new Date(Y,m,i-first+1),r=data[key(d)]||{};
+        if(pics[key(d)])photo(x,pics[key(d)],l+1,t+39,w-2);
+        else if(r.menu)words(x,r.menu,l+8,t+52,w-16,20,INK,true,5);
+        rich(x,String(d.getDate()),l+10,t+30,22,TONE[tone(d)])}
+      box(x,l,t,w,h)}
+    return y+n/7*h;
+  }
+};
+async function paint(kind){
+  const kinds=kind=='all'?['day','week','month']:[kind],need=new Set([key(cur)]),pics={};
+  for(let i=0;i<7;i++)need.add(key(add(cur,i-cur.getDay())));
+  for(let i=1;i<=31;i++)need.add(key(new Date(cur.getFullYear(),cur.getMonth(),i)));
+  const list=[...need].filter(k=>data[k]);
+  await Promise.all(list.filter(k=>data[k].img).map(k=>new Promise(ok=>{const i=new Image;i.onload=()=>{pics[k]=i;ok()};i.onerror=ok;i.src=data[k].img})));
+  const text='맘마 달력메뉴그람수비고년월일~()'+W.join('')+list.map(k=>[data[k].menu,data[k].gram,data[k].note].join('')).join('');
+  try{await Promise.race([Promise.all([document.fonts.load(`20px "Gowun Dodum"`,text),document.fonts.load(`20px "Gravitas One"`,'0123456789')]),new Promise(ok=>setTimeout(ok,4000))])}catch(e){}
+  const c=el('canvas',{width:1,height:1}),x=c.getContext('2d');
+  const all=()=>{x.font=`26px ${TXT}`;x.textAlign='center';x.fillStyle=TONE.sat;x.fillText('우리 아기 맘마 달력',CW/2,54);
+    let y=84;for(const k of kinds)y=draw[k](x,y,pics)+50;return y};
+  const h=Math.ceil(all()),z=Math.min(1.5,Math.sqrt(16e6/(CW*h)),8000/h); // 먼저 높이를 재고, 그 크기로 다시 그립니다
+  c.width=Math.floor(CW*z);c.height=Math.floor(h*z);x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.scale(z,z);all();
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('blob')),'image/jpeg',.92));
+}
+let shotBlob,shotName,shotTurn=0;
+async function preview(kind){
+  const turn=++shotTurn,img=$('#shotimg');
+  document.querySelectorAll('[data-s]').forEach(b=>b.ariaPressed=b.dataset.s==kind);
+  shotBlob=null;$('#shotsave').disabled=true;$('#shotmsg').textContent='이미지를 만들고 있어요…';
+  try{const b=await paint(kind);if(turn!=shotTurn)return;
+    shotBlob=b;shotName=`맘마달력_${stamp(cur)}_${{all:'전체',day:'일간',week:'주간',month:'월간'}[kind]}.jpg`;
+    if(img.src)URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(b);img.hidden=false;$('#shotsave').disabled=false;$('#shotmsg').textContent='';
+  }catch(e){if(turn==shotTurn){img.hidden=true;$('#shotmsg').textContent='이미지를 만들지 못했어요. 다시 시도해주세요.'}}
+}
+$('#shotopen').onclick=()=>{$('#shot').showModal();preview('all')};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>preview(b.dataset.s));
+$('#shotclose').onclick=()=>$('#shot').close();
+$('#shotsave').onclick=async()=>{if(shotBlob&&await give(shotBlob,shotName))$('#shotmsg').textContent='이미지를 저장했어요.'};
+
+// ---- 기록 백업과 불러오기 ----
+$('#backup').onclick=async()=>{
+  const keys=Object.keys(data).filter(k=>isDay(k)||k=='hero'),days=keys.filter(isDay).length;
+  if(!keys.length){$('#msg').textContent='아직 백업할 기록이 없어요.';return}
+  const blob=new Blob([JSON.stringify({app:'mamma-calendar',version:1,savedAt:new Date().toISOString(),data:Object.fromEntries(keys.map(k=>[k,data[k]]))})],{type:'application/json'});
+  if(await give(blob,`맘마달력_백업_${stamp(new Date)}.json`))$('#msg').textContent=`${days}일치 기록을 백업 파일로 저장했어요.`;
+};
+$('#restore').onclick=()=>$('#restorefile').click();
+$('#restorefile').onchange=async e=>{
+  const f=e.target.files[0],say=t=>$('#msg').textContent=t;e.target.value='';if(!f)return;
+  const got={},pic=v=>typeof v=='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(v)?v:'';
+  try{const b=JSON.parse(await f.text());if(b.app!='mamma-calendar'||b.version!==1)throw 0;
+    for(const[k,v]of Object.entries(b.data)){if(!v)continue;
+      if(isDay(k)){got[k]={};for(const n of['menu','gram','note'])if(typeof v[n]=='string')got[k][n]=v[n];if(pic(v.img))got[k].img=v.img}
+      else if(k=='hero'&&pic(v.src))got.hero={src:v.src}}
+    if(!Object.keys(got).length)throw 0;
+  }catch(err){say('맘마 달력 백업 파일이 아니에요. 다른 파일을 골라주세요.');return}
+  const days=Object.keys(got).filter(isDay).length;
+  if(!confirm(`백업 파일에서 ${days}일치 기록을 불러올까요?\n\n같은 날짜의 기록${got.hero?'과 대표 사진':''}은 백업 내용으로 바뀌고, 다른 날짜의 기록은 그대로 남아요.`))return;
+  const bad=()=>say('불러오지 못했어요. 저장 공간이 충분한지 확인해주세요.');
+  try{const t=db.transaction('d','readwrite'),o=t.objectStore('d');for(const k in got)o.put(got[k],k);
+    t.onabort=bad;t.oncomplete=()=>{Object.assign(data,got);showCover();render();say(`${days}일치 기록을 불러왔어요.`)}
+  }catch(err){bad()}
+};
+
 function fail(){db=null;$('#msg').textContent='이 브라우저에서는 저장이 안 돼요.';render()}
 try{
   const q=indexedDB.open('babyfood',1);
