@@ -108,7 +108,9 @@ h2{text-align:center;font-weight:400;font-size:32px}
 #cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2}
 #cover[hidden]{display:none}
 .scene:has(#cover:not([hidden])){height:auto;align-self:center}
-#cover:not([hidden]){position:relative;display:block;height:auto;max-height:85vh;object-fit:contain}
+#cover:not([hidden]){position:relative;display:block;height:auto}
+/* 사진 칸을 사진 비율(--ar)에 딱 맞춰 양옆 여백을 없앱니다 */
+@media(min-width:701px){.hero:has(#cover:not([hidden])){grid-template-columns:min(100% - 220px,85vh*var(--ar,1.5)) 1fr}}
 #cover:not([hidden])~.up #uptext{display:none}
 #cover:not([hidden])~.up::before{content:"🏠"}
 #cover:not([hidden])~.up:hover #uptext,#cover:not([hidden])~.up:focus-within #uptext{display:inline;margin-left:6px}
@@ -268,6 +270,8 @@ function cell(d){
   if(r.img)c.append(el('button',{className:'del',textContent:'사진 지우기',onclick:()=>{set(k,'img','');render()}}));
   return c;
 }
+function fitCover(){const c=$('#cover');if(c.naturalHeight)$('.hero').style.setProperty('--ar',c.naturalWidth/c.naturalHeight)}
+$('#cover').addEventListener('load',fitCover);fitCover();
 function showCover(){const src=data.hero?.src;if(!src)return;$('#cover').src=src;$('#cover').hidden=false;$('#uptext').textContent='사진 바꾸기'}
 $('#coverfile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const u=URL.createObjectURL(f),i=new Image;i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el('canvas',{width:i.width*k,height:i.height*k});
